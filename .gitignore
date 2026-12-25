@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# FlowBuster working output (runs are reproducible from HAR + flow)
+/reports/*.md
+/reports/*.json
+!/reports/.gitkeep
+
+# Captured HARs can contain live tokens / PII — never commit by default.
+# Keep the folder, ignore its contents except the committed sample fixture.
+/flows/*.har
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
