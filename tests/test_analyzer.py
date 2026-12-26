@@ -37,6 +37,22 @@ def test_tamper_accepted_flags_finding():
     assert f.evidence["new_value"] == -5
 
 
+def test_tamper_finding_carries_reproduction():
+    base = run("b", (1, "basket", "POST", 200, "{}"))
+    mut = RunResult(label="m", base_url="http://t", results=[
+        StepResult(index=1, name="basket", method="POST", url="http://t/api/BasketItems",
+                   status=200, body="{}", authenticated=True,
+                   request_body='{"quantity":-5}'),
+    ])
+    m = Mutation(MutationKind.TAMPER, "qty -5",
+                 {"index": 1, "path": "quantity", "new_value": -5})
+    f = next(f for f in A.analyze(base, mut, m) if f.rule == "tamper-accepted")
+    assert f.reproduce["method"] == "POST"
+    assert f.reproduce["url"] == "http://t/api/BasketItems"
+    assert f.reproduce["body"] == '{"quantity":-5}'
+    assert f.reproduce["auth"] is True
+
+
 def test_tamper_rejected_produces_no_finding():
     base = run("b", (1, "basket", "POST", 200, '{"quantity":1}'))
     mut = run("m", (1, "basket", "POST", 400, '{"error":"bad quantity"}'))

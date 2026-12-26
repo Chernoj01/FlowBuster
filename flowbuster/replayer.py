@@ -60,6 +60,7 @@ class StepResult:
     body_truncated: bool = False
     elapsed_ms: float = 0.0
     authenticated: bool = False          # was a live token injected into this step?
+    request_body: Optional[str] = None   # the body actually sent (for reproduction)
     error: Optional[str] = None          # transport failure, if any
 
     @property
@@ -183,7 +184,8 @@ class Replayer:
 
     def _send(self, client: httpx.Client, step, headers: dict[str, str]) -> StepResult:
         sr = StepResult(index=step.index, name=step.name,
-                        method=step.method, url=step.url)
+                        method=step.method, url=step.url,
+                        request_body=step.body)
         start = time.perf_counter()
         try:
             resp = client.request(

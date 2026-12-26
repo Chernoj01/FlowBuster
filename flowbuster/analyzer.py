@@ -57,10 +57,23 @@ class Finding:
     mutation: str                     # the mutation's description
     expected: str = ""                # what a correct server should have done
     evidence: dict[str, Any] = field(default_factory=dict)
+    reproduce: Optional[dict[str, Any]] = None   # how to reproduce (rendered as curl)
 
     @property
     def sort_key(self) -> int:
         return SEVERITY_ORDER.get(self.severity, 9)
+
+
+def _repro(step, *, repeat: int = 1, note: str = "") -> dict[str, Any]:
+    """Describe the single request to replay to reproduce a finding."""
+    return {
+        "method": step.method,
+        "url": step.url,
+        "body": step.request_body,
+        "auth": step.authenticated,
+        "repeat": repeat,
+        "note": note,
+    }
 
 
 def _is_success(code: Optional[int]) -> bool:
@@ -167,6 +180,9 @@ class Analyzer:
                     "mutated_status": target.status,
                     "mutated_body": _snippet(target.body),
                 },
+                reproduce=_repro(target, note=(
+                    "Authenticate, then send this single request. The server "
+                    f"accepts the tampered field '{path}'.")),
             ))
 
         # (2) A price/total dropped somewhere after tampering.
@@ -192,6 +208,10 @@ class Analyzer:
                     "baseline_body": _snippet(base.body),
                     "mutated_body": _snippet(target.body),
                 },
+                reproduce=_repro(target, note=(
+                    f"Authenticate as one user, then send this request with id "
+                    f"field '{path}' set to another object's id and compare the "
+                    f"returned data.")),
             ))
         return findings
 
@@ -217,6 +237,9 @@ class Analyzer:
                         mutation=mutation.description,
                         expected="Server should recompute prices/totals from trusted data.",
                         evidence={"path": path, "baseline_value": bval, "mutated_value": mval},
+                        reproduce=_repro(mstep, note=(
+                            "Replay the flow with the price/quantity tamper applied; "
+                            f"this response reports '{path}' as {mval} instead of {bval}.")),
                     ))
         return findings
 
@@ -255,6 +278,10 @@ class Analyzer:
                         "mutated_status": mstep.status,
                         "mutated_body": _snippet(mstep.body),
                     },
+                    reproduce=_repro(mstep, note=(
+                        f"Authenticate, then issue this request WITHOUT first "
+                        f"performing step {skipped} "
+                        f"({base_skipped.name if base_skipped else '?'}).")),
                 ))
                 break  # one finding per skip is enough
         return findings
@@ -286,6 +313,9 @@ class Analyzer:
                                   "ran_before_step": idx,
                                   "mutated_status": mstep.status,
                                   "mutated_body": _snippet(mstep.body)},
+                        reproduce=_repro(mstep, note=(
+                            f"Authenticate, then send this request before step {idx}, "
+                            f"which it originally followed.")),
                     )]
             if idx > seen_max:
                 seen_max = idx
@@ -312,5 +342,8 @@ class Analyzer:
                 expected=mutation.expected,
                 evidence={"statuses": [o.status for o in occurrences],
                           "mutated_body": _snippet(first.body)},
+                reproduce=_repro(first, repeat=len(occurrences), note=(
+                    f"Authenticate, then send this identical request "
+                    f"{len(occurrences)} times; the repeat is accepted.")),
             )]
         return []

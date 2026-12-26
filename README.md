@@ -43,7 +43,7 @@ responds. That is exactly what FlowBuster automates.
 | `mutations.py` | Mutation strategies: omit a step, reorder, repeat, or tamper with a field. |
 | `replayer.py` | Replay a (mutated) flow with `httpx`; re-bind a live token; capture status + body. |
 | `analyzer.py` | Diff a mutated run against the baseline; flag failed server-side enforcement. |
-| `report.py` | Write a Markdown findings report for remediation. |
+| `report.py` | Write a Markdown findings report for remediation, with a `curl` reproduction per finding. |
 | `llm.py` | Provider-agnostic `LLMClient` (local Ollama default, Anthropic alternative). |
 | `planner.py` | `LLMPlanner` (a `MutationStrategy`): the model proposes mutations, validated before execution. |
 | `cli.py` | `flowbuster run flow.har` ties it all together. |
@@ -101,6 +101,15 @@ flowbuster run flows/checkout.har --llm --llm-provider anthropic
 The flow summary sent to the model has credential-like fields (password, token,
 …) redacted, and if the model is unreachable or returns nothing usable the run
 **falls back to the rule-based strategy** automatically.
+
+## Reproducing a finding
+
+Every finding in the report includes a **Reproduce** block: a copy-pasteable
+`curl` command for the exact mutated request, plus a one-line helper to obtain a
+session token via login. For `skip`/`reorder` findings the note explains the
+altered sequence to send (e.g. "issue this request without first performing step
+N"); for `replay` it says how many times to send it. This lets a developer
+confirm (or dismiss) the server-side gap by hand before remediating.
 
 ## Known limitations (v0.1)
 

@@ -74,6 +74,34 @@ def test_baseline_and_planner_notes_appendices():
     assert "teleport" in md
 
 
+def test_reproduce_renders_curl_with_auth_and_body():
+    f = a_finding()
+    f.reproduce = {"method": "POST", "url": "http://t/api/BasketItems",
+                   "body": '{"quantity":-5}', "auth": True, "repeat": 1,
+                   "note": "Authenticate, then send this request."}
+    md = build_report([f], base_url="t", flow_label="f", generated_at=TS)
+    assert "- **Reproduce:**" in md
+    assert "curl -i -X POST 'http://t/api/BasketItems'" in md
+    assert "Authorization: Bearer $TOKEN" in md
+    assert "-d '{\"quantity\":-5}'" in md
+
+
+def test_reproduce_repeat_note_for_replay():
+    f = a_finding()
+    f.reproduce = {"method": "POST", "url": "http://t/checkout", "body": "{}",
+                   "auth": True, "repeat": 2, "note": "send twice"}
+    md = build_report([f], base_url="t", flow_label="f", generated_at=TS)
+    assert "send the request above 2 times" in md
+
+
+def test_body_with_single_quote_is_shell_escaped():
+    f = a_finding()
+    f.reproduce = {"method": "POST", "url": "http://t/x",
+                   "body": "{\"name\":\"O'Brien\"}", "auth": False, "repeat": 1}
+    md = build_report([f], base_url="t", flow_label="f", generated_at=TS)
+    assert "'\\''" in md            # the embedded single quote is escaped
+
+
 def test_write_report_roundtrip(tmp_path):
     md = build_report([a_finding()], base_url="t", flow_label="f", generated_at=TS)
     out = write_report(tmp_path / "sub" / "findings.md", md)

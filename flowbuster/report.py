@@ -26,6 +26,43 @@ _DISCLAIMER = (
 )
 
 
+def _shell_quote(s: str) -> str:
+    """Single-quote a string for a POSIX shell (for the body in a curl -d)."""
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def _fmt_reproduce(repro: dict) -> str:
+    """Render a finding's reproduction as a copy-pasteable curl command."""
+    method = repro.get("method", "GET")
+    url = repro.get("url", "")
+    body = repro.get("body")
+    auth = repro.get("auth")
+    repeat = repro.get("repeat", 1) or 1
+
+    parts = [f"curl -i -X {method} {_shell_quote(url)}"]
+    if auth:
+        parts.append("  -H 'Authorization: Bearer $TOKEN'")
+    if body is not None:
+        parts.append("  -H 'Content-Type: application/json'")
+        parts.append(f"  -d {_shell_quote(body)}")
+    cmd = " \\\n".join(parts)
+
+    lines = []
+    note = repro.get("note")
+    if note:
+        lines.append(f"{note}")
+        lines.append("")
+    if auth:
+        lines.append("# $TOKEN = a session token from an authenticated login, e.g.:")
+        lines.append("#   TOKEN=$(curl -s -X POST '<base>/rest/user/login' \\")
+        lines.append("#     -H 'Content-Type: application/json' \\")
+        lines.append("#     -d '{\"email\":\"<you>\",\"password\":\"<pw>\"}' | jq -r .authentication.token)")
+    lines.append(cmd)
+    if repeat > 1:
+        lines.append(f"# send the request above {repeat} times to reproduce")
+    return "```bash\n" + "\n".join(lines) + "\n```"
+
+
 def _fmt_evidence(evidence: dict) -> str:
     if not evidence:
         return "_(none)_"
@@ -107,6 +144,11 @@ def build_report(
             out.append("")
             out.append(_fmt_evidence(f.evidence))
             out.append("")
+            if f.reproduce:
+                out.append("- **Reproduce:**")
+                out.append("")
+                out.append(_fmt_reproduce(f.reproduce))
+                out.append("")
 
     # Baseline appendix
     if baseline is not None:
