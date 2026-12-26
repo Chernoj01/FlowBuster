@@ -224,16 +224,22 @@ class Analyzer:
         findings: list[Finding] = []
         skipped = mutation.params.get("index")
         base_skipped = baseline.by_index(skipped)
+        # Only a *state-changing* step is a plausible precondition; skipping a
+        # read (GET) rarely means anything, and flagging it floods the report
+        # with noise on a full browser capture.
+        if base_skipped is None or base_skipped.method == "GET":
+            return findings
         # A later state-changing step that still succeeds without its prerequisite.
         for mstep in mutated.results:
             if mstep.index <= skipped or mstep.method == "GET":
                 continue
             bstep = baseline.by_index(mstep.index)
             if _is_success(mstep.status) and (bstep is None or _is_success(bstep.status)):
-                sev = "high" if (base_skipped and base_skipped.method != "GET") else "medium"
+                # Medium, not high: we cannot prove a true data dependency without
+                # a model of it, so this is a strong lead for a human to confirm.
                 findings.append(Finding(
                     title=f"Step {skipped} not enforced as a prerequisite of step {mstep.index}",
-                    severity=sev,
+                    severity="medium",
                     kind="skip",
                     rule="skip-not-enforced",
                     detail=(f"After omitting step {skipped} "
@@ -263,7 +269,9 @@ class Analyzer:
         for idx in order:
             if idx < seen_max:
                 mstep = mutated.by_index(early_idx)
-                if mstep and _is_success(mstep.status):
+                # Reordering idempotent reads is low-signal; only a state-changing
+                # step running out of order is interesting.
+                if mstep and mstep.method != "GET" and _is_success(mstep.status):
                     return [Finding(
                         title=f"Out-of-order step {early_idx} ({mstep.name}) accepted",
                         severity="medium",

@@ -77,8 +77,29 @@ def test_skip_not_enforced_when_downstream_still_succeeds():
                  expected="Checkout should fail without an item.")
     findings = A.analyze(base, mut, m)
     f = next(f for f in findings if f.rule == "skip-not-enforced")
-    assert f.severity == "high"     # both skipped and downstream are state-changing
+    assert f.severity == "medium"   # strong lead, but dependency unproven
     assert f.evidence["downstream_step"] == "checkout"
+
+
+def test_skip_of_a_get_read_produces_no_finding():
+    """Skipping a read is not a precondition violation — must not flag."""
+    base = run("b",
+               (1, "config", "GET", 200, "{}"),
+               (2, "checkout", "POST", 200, "{}"))
+    mut = run("m", (2, "checkout", "POST", 200, "{}"))
+    m = Mutation(MutationKind.SKIP, "skip config GET", {"index": 1})
+    assert A.analyze(base, mut, m) == []
+
+
+def test_reorder_of_get_reads_produces_no_finding():
+    base = run("b",
+               (0, "a", "GET", 200, "{}"),
+               (1, "b", "GET", 200, "{}"))
+    mut = run("m",
+              (1, "b", "GET", 200, "{}"),
+              (0, "a", "GET", 200, "{}"))
+    m = Mutation(MutationKind.REORDER, "swap reads", {"order": [1, 0]})
+    assert A.analyze(base, mut, m) == []
 
 
 def test_skip_with_downstream_failure_no_finding():

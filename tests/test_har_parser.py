@@ -1,5 +1,6 @@
 """Unit tests for the HAR parser. Pure, fast, no network."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,29 @@ def test_captured_token_is_redacted(flow):
         for v in s.headers.values():
             assert CAPTURED_TOKEN not in v
     assert flow.steps[1].header("Authorization") == f"Bearer {flow.token.placeholder}"
+
+
+def _entry(method, url, mime, status=200, text="{}"):
+    return {"request": {"method": method, "url": url, "headers": []},
+            "response": {"status": status, "content": {"mimeType": mime, "text": text}}}
+
+
+def test_filters_static_by_mime_and_socketio(tmp_path):
+    """SPA shell (html), extension-less image route (image/avif), and
+    socket.io transport polling are all dropped; JSON API calls are kept."""
+    har = {"log": {"entries": [
+        _entry("GET", "http://shop.test/", "text/html", text="<html></html>"),
+        _entry("GET", "http://shop.test/image/42", "image/avif", text="binary"),
+        _entry("GET", "http://shop.test/socket.io/?EIO=4", "text/plain", text="0"),
+        _entry("GET", "http://shop.test/assets/logo.avif", "image/avif", text="x"),
+        _entry("GET", "http://shop.test/rest/products/search?q=", "application/json"),
+        _entry("POST", "http://shop.test/api/BasketItems", "application/json"),
+    ]}}
+    p = tmp_path / "noisy.har"
+    p.write_text(json.dumps(har), encoding="utf-8")
+    flow = parse_har(p)
+    names = [s.name for s in flow.steps]
+    assert names == ["GET /rest/products/search", "POST /api/BasketItems"]
 
 
 def test_copy_is_independent(flow):

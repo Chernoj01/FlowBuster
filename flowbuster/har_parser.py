@@ -48,8 +48,16 @@ from .flow import Flow, Step, TokenBinding
 # Static asset / media extensions we never want to mutate or replay.
 _STATIC_EXT = (
     ".js", ".mjs", ".css", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg",
-    ".webp", ".ico", ".woff", ".woff2", ".ttf", ".eot", ".mp4", ".webm",
-    ".mp3", ".wav", ".pdf", ".html", ".htm",
+    ".webp", ".avif", ".bmp", ".tiff", ".heic", ".ico", ".woff", ".woff2",
+    ".ttf", ".eot", ".otf", ".mp4", ".webm", ".mp3", ".wav", ".m4a", ".ogg",
+    ".pdf", ".html", ".htm", ".wasm",
+)
+
+# Response content-types that mark an entry as a static document / media asset,
+# regardless of its URL. Catches the SPA shell and extension-less image routes.
+_STATIC_MIME_PREFIXES = (
+    "text/html", "text/css", "image/", "font/", "audio/", "video/",
+    "application/javascript", "text/javascript", "application/wasm",
 )
 
 # Hostnames (substrings) that are analytics/telemetry, not the app under test.
@@ -95,8 +103,15 @@ def _request_body(request: dict[str, Any]) -> tuple[Optional[str], Optional[str]
     return None, mime
 
 
-def _is_noise(url: str, method: str) -> bool:
-    """True if this entry is a static asset / telemetry / CORS pre-flight."""
+def _is_noise(url: str, method: str, resp_mime: Optional[str] = None) -> bool:
+    """True if this entry is a static asset / telemetry / transport / pre-flight.
+
+    Business-logic testing cares about the app's *data* requests, not the SPA
+    shell, its images/fonts, websocket transport polling, or analytics beacons.
+    We filter on method, host, URL extension, the websocket transport path, and
+    — most robustly — the response content-type (so an extension-less image or
+    HTML route is still dropped).
+    """
     if method.upper() == "OPTIONS":
         return True
     split = urlsplit(url)
@@ -106,6 +121,12 @@ def _is_noise(url: str, method: str) -> bool:
     path = split.path.lower()
     if path.endswith(_STATIC_EXT):
         return True
+    if "/socket.io/" in path:          # websocket transport polling, not business
+        return True
+    if resp_mime:
+        mime = resp_mime.split(";", 1)[0].strip().lower()
+        if any(mime.startswith(p) for p in _STATIC_MIME_PREFIXES):
+            return True
     return False
 
 
@@ -229,7 +250,8 @@ def parse_har(path: str | Path, label: str = "") -> Flow:
         req = entry.get("request", {})
         method = req.get("method", "GET")
         url = req.get("url", "")
-        if not url or _is_noise(url, method):
+        resp_mime = (entry.get("response", {}).get("content", {}) or {}).get("mimeType")
+        if not url or _is_noise(url, method, resp_mime):
             continue
         body, mime = _request_body(req)
         steps.append(
